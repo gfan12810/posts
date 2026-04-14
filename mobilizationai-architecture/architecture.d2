@@ -1,0 +1,361 @@
+# MobilizationAI v0.8.0 — System Architecture
+# "Globie" — Global Refuge Donor Intelligence Teams Bot
+
+direction: right
+
+# ──────────────────────────────────────────
+# Styles
+# ──────────────────────────────────────────
+classes: {
+  user: {
+    shape: person
+    style.fill: "#E3F2FD"
+    style.stroke: "#1565C0"
+  }
+  azure: {
+    style.fill: "#E8F5E9"
+    style.stroke: "#2E7D32"
+    style.border-radius: 8
+  }
+  saas: {
+    style.fill: "#FFF3E0"
+    style.stroke: "#E65100"
+    style.border-radius: 8
+  }
+  ai: {
+    style.fill: "#F3E5F5"
+    style.stroke: "#6A1B9A"
+    style.border-radius: 8
+  }
+  storage: {
+    shape: cylinder
+    style.fill: "#E0F2F1"
+    style.stroke: "#00695C"
+  }
+  skill: {
+    shape: page
+    style.fill: "#FFFDE7"
+    style.stroke: "#F9A825"
+  }
+  tool: {
+    shape: hexagon
+    style.fill: "#F1F8E9"
+    style.stroke: "#558B2F"
+  }
+  internal: {
+    style.fill: "#ECEFF1"
+    style.stroke: "#37474F"
+    style.border-radius: 8
+  }
+}
+
+# ──────────────────────────────────────────
+# Users
+# ──────────────────────────────────────────
+users: Fundraising Staff\n(33+ users) {
+  class: user
+}
+
+# ──────────────────────────────────────────
+# Microsoft Teams
+# ──────────────────────────────────────────
+teams: Microsoft Teams {
+  class: saas
+  style.fill: "#E8EAF6"
+  style.stroke: "#283593"
+}
+
+# ──────────────────────────────────────────
+# Azure Bot Service (routing + OAuth vault)
+# ──────────────────────────────────────────
+bot-service: Azure Bot Service {
+  class: azure
+  routing: Message Routing
+  oauth-vault: OAuth Token Vault {
+    sf-conn: SalesforceOAuth\nConnection
+    graph-conn: GraphOAuth\nConnection
+  }
+}
+
+# ──────────────────────────────────────────
+# Container App (the core)
+# ──────────────────────────────────────────
+aca: Azure Container Apps {
+  class: azure
+  style.fill: "#E8F5E9"
+
+  server: "aiohttp :3978" {
+    class: internal
+    health: GET /health
+    messages: POST /api/messages
+  }
+
+  bot: MobilizationBot {
+    class: internal
+    style.fill: "#BBDEFB"
+    style.stroke: "#1565C0"
+
+    handler: Activity Handler {
+      tooltip: "Message routing, OAuth flows, error recovery"
+    }
+    auth: Auth Layer {
+      sf-auth: Salesforce\nOAuth
+      graph-auth: Graph OAuth\n+ SSO Exchange
+    }
+    state: State Manager {
+      conv-state: ConversationState\n(Agent Session)
+      user-state: UserState\n(Memory Book)
+    }
+    preflight: Pre-flight\nToken Validation
+    recovery: Auth Error\nRecovery Loop
+  }
+
+  agent: MAF Agent "Globie" {
+    class: ai
+    style.fill: "#E1BEE7"
+
+    prompt: System Prompt\n(197 lines + corrections\n+ memory index)
+
+    skills: Skills Provider {
+      donor-research: Donor\nResearch {class: skill}
+      mobilization: Mobilization\nAssistant {class: skill}
+      campaign: Campaign\nBuilder {class: skill}
+      at-risk: At-Risk\nAnalysis {class: skill}
+    }
+
+    tools: Tool Registry (30+) {
+      sf-tools: Salesforce Tools {
+        class: tool
+        tooltip: "query_donor, run_soql, create_record,\nlog_activity, describe_object,\nsearch_fields, top_solicitors (13 tools)"
+      }
+      outlook-tools: Outlook Tools {
+        class: tool
+        tooltip: "send_email, create_task,\ncreate_calendar_event,\nget_recent_emails (6 tools)"
+      }
+      pdf-tool: PDF + SharePoint {
+        class: tool
+        tooltip: "generate_and_upload_donor_brief\n(render + upload + sharing link)"
+      }
+      memory-tools: Memory Tools {
+        class: tool
+        tooltip: "save, read, list,\nsearch, delete (5 tools)"
+      }
+      flag-tool: Self-Flag {
+        class: tool
+        tooltip: "flag_uncertainty()\nfor offline review"
+      }
+    }
+
+    guardrails: Guardrails {
+      rate-limit: "SOQL: 15 queries/turn"
+      sanitizer: "Block bulk extract,\nsensitive fields,\nmissing WHERE"
+      auth-detect: "Catch 401/403\nflag for recovery"
+    }
+  }
+
+  capture: Telemetry Pipeline {
+    class: internal
+    style.fill: "#FCE4EC"
+    recorder: TurnRecorder\n(per-turn)
+    buffer: CaptureBuffer\n(async flush)
+  }
+
+  improve: Self-Improvement {
+    class: internal
+    style.fill: "#F3E5F5"
+    corrections: Correction\nDigest
+    analytics: Pilot\nAnalytics
+    auto: Auto-Improve\nEngine (L2)
+  }
+}
+
+# ──────────────────────────────────────────
+# Azure AI Foundry (LLM inference)
+# ──────────────────────────────────────────
+foundry: Azure AI Foundry {
+  class: ai
+  model: Claude Sonnet 4.6 {
+    style.fill: "#CE93D8"
+  }
+  zero-ret: Zero Retention\nEnforced
+}
+
+# ──────────────────────────────────────────
+# External SaaS
+# ──────────────────────────────────────────
+salesforce: Salesforce NPSP {
+  class: saas
+  contacts: Contacts
+  opportunities: Opportunities
+  campaigns: Campaigns
+  tasks: Activities/Tasks
+  donorsearch: DonorSearch\nWealth Data
+}
+
+m365: Microsoft 365 {
+  class: saas
+  style.fill: "#E8EAF6"
+  outlook: Outlook\n(Email, Calendar, Tasks)
+  sharepoint: SharePoint\n(PDF Storage)
+}
+
+# ──────────────────────────────────────────
+# Azure Storage & Infra
+# ──────────────────────────────────────────
+blob: Azure Blob Storage {
+  class: storage
+  bot-state: bot-state\n(ConversationState\n+ UserState)
+  capture-jsonl: capture-jsonl\n(Telemetry)
+  corrections-c: pending/active\ncorrections
+  skills-blob: "skills-tenant\n(Externalized MD)"
+}
+
+keyvault: Azure Key Vault {
+  class: azure
+  style.fill: "#FFEBEE"
+  style.stroke: "#C62828"
+  shape: hexagon
+  label: Key Vault\nBOT_APP_PASSWORD
+}
+
+acr: Azure Container Registry {
+  class: azure
+  label: ACR\niriscmsacr.azurecr.io
+}
+
+appinsights: Application Insights {
+  class: azure
+  style.fill: "#E8EAF6"
+  label: App Insights\n(OpenTelemetry)
+}
+
+# ──────────────────────────────────────────
+# Connections — User Flow
+# ──────────────────────────────────────────
+users -> teams: Chat message {
+  style.stroke: "#1565C0"
+}
+teams -> bot-service.routing: Teams Protocol {
+  style.stroke: "#283593"
+}
+bot-service.routing -> aca.server.messages: "JWT-signed HTTPS" {
+  style.stroke: "#2E7D32"
+}
+
+# ──────────────────────────────────────────
+# Connections — Internal Flow
+# ──────────────────────────────────────────
+aca.server.messages -> aca.bot.handler: Route activity {
+  style.stroke: "#1565C0"
+}
+aca.bot.handler -> aca.bot.preflight: Validate SF token {
+  style.stroke: "#1565C0"
+  style.stroke-dash: 3
+}
+aca.bot.handler -> aca.bot.auth: Acquire tokens {
+  style.stroke: "#1565C0"
+}
+aca.bot.auth -> bot-service.oauth-vault: Get/refresh tokens {
+  style.stroke: "#2E7D32"
+}
+aca.bot.handler -> aca.bot.state: Load session + memory {
+  style.stroke: "#37474F"
+}
+aca.bot.handler -> aca.agent: "create_agent() per turn" {
+  style.stroke: "#6A1B9A"
+  style.stroke-width: 3
+}
+
+# ──────────────────────────────────────────
+# Connections — Agent to LLM
+# ──────────────────────────────────────────
+aca.agent -> foundry.model: "FoundryChatClient\n(DefaultAzureCredential)" {
+  style.stroke: "#6A1B9A"
+  style.stroke-width: 3
+}
+
+# ──────────────────────────────────────────
+# Connections — Agent Tools to External
+# ──────────────────────────────────────────
+aca.agent.tools.sf-tools -> salesforce: "Per-user OAuth\n(session_id)" {
+  style.stroke: "#E65100"
+  style.stroke-width: 2
+}
+aca.agent.tools.outlook-tools -> m365.outlook: "Per-user delegated\nGraph token" {
+  style.stroke: "#283593"
+  style.stroke-width: 2
+}
+aca.agent.tools.pdf-tool -> m365.sharepoint: "Bot MI\n(app-only token)" {
+  style.stroke: "#283593"
+  style.stroke-width: 2
+}
+
+# ──────────────────────────────────────────
+# Connections — Storage
+# ──────────────────────────────────────────
+aca.bot.state -> blob.bot-state: "Read/write state\n(MI + ETag concurrency)" {
+  style.stroke: "#00695C"
+}
+aca.capture.buffer -> blob.capture-jsonl: "Async flush\n(30s / 20 records)" {
+  style.stroke: "#C62828"
+  style.stroke-dash: 3
+}
+aca.improve.corrections -> blob.corrections-c: "Load active\ncorrections" {
+  style.stroke: "#6A1B9A"
+  style.stroke-dash: 3
+}
+
+# ──────────────────────────────────────────
+# Connections — Telemetry
+# ──────────────────────────────────────────
+aca.agent -> aca.capture.recorder: "Log tool calls,\nresults, signals" {
+  style.stroke: "#C62828"
+  style.stroke-dash: 3
+}
+aca.capture.recorder -> aca.capture.buffer: Enqueue TurnRecord {
+  style.stroke: "#C62828"
+  style.stroke-dash: 3
+}
+
+# ──────────────────────────────────────────
+# Connections — Infrastructure
+# ──────────────────────────────────────────
+aca -> keyvault: "BOT_APP_PASSWORD\n(MI RBAC)" {
+  style.stroke: "#C62828"
+  style.stroke-dash: 5
+}
+acr -> aca: "Image pull\n(AcrPull role)" {
+  style.stroke: "#2E7D32"
+  style.stroke-dash: 5
+}
+aca -> appinsights: "OpenTelemetry\ntraces + metrics" {
+  style.stroke: "#283593"
+  style.stroke-dash: 5
+}
+
+# ──────────────────────────────────────────
+# Connections — Response back to user
+# ──────────────────────────────────────────
+aca.bot.handler -> bot-service.routing: "continue_conversation()\n(async proactive msg)" {
+  style.stroke: "#2E7D32"
+  style.stroke-width: 2
+}
+bot-service.routing -> teams: Post response {
+  style.stroke: "#283593"
+}
+
+# ──────────────────────────────────────────
+# Connections — Self-improvement loop
+# ──────────────────────────────────────────
+blob.capture-jsonl -> aca.improve.analytics: "Analyze turns\n(pilot_analytics.py)" {
+  style.stroke: "#6A1B9A"
+  style.stroke-dash: 3
+}
+blob.capture-jsonl -> aca.improve.corrections: "Detect patterns\n(correction_digest.py)" {
+  style.stroke: "#6A1B9A"
+  style.stroke-dash: 3
+}
+aca.improve.auto -> blob.corrections-c: "Generate suggested\ncorrections (L2)" {
+  style.stroke: "#6A1B9A"
+  style.stroke-dash: 3
+}
